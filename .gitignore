@@ -1,0 +1,10 @@
+# Allowlist: ignore everything, then share only the code and reference files.
+# Annotations, scores, caches and backups stay local and private.
+*
+!.gitignore
+!README.md
+!app.py
+!index.html
+!human.mitopathways3.0.gmx_.txt
+!custom_pathways.txt
+!genes.txt

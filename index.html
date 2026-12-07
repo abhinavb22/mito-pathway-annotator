@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gene Pathway Annotator</title>
+<script>
+  // Apply the saved theme before anything paints (avoids a flash).
+  try {
+    const t = localStorage.getItem("theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<style>
+  /* Light: warm paper tones, no pure white. */
+  :root {
+    color-scheme: light;
+    --bg: #faf8f3; --panel: #f2efe7; --line: #e1dccf; --text: #2e2c28; --muted: #77726a;
+    --accent: #3f7a5e; --accent-soft: #e1ece4; --on-accent: #ffffff;
+    --warn: #93621f; --warn-soft: #f4e8d3; --err: #ad3b2f; --chip: #fffdf8;
+    --h-overview: #2d7a80; --h-overview-soft: #e2efee;
+    --h-go: #4c66a0;       --h-go-soft: #e5e9f3;
+    --h-pheno: #9a6526;    --h-pheno-soft: #f3e9da;
+    --h-reg: #85507f;      --h-reg-soft: #f0e5ee;
+    --h-path: #5b7a3a;     --h-path-soft: #e8eedd;
+    --h-cpx: #a0535a;      --h-cpx-soft: #f3e3e3;
+    --h-lit: #6d6455;      --h-lit-soft: #ebe7de;
+  }
+  /* Dark: soft charcoal, no pure black; desaturated heading colours. */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1d1f23; --panel: #24272c; --line: #363a42; --text: #e2dfd8; --muted: #9c988f;
+    --accent: #7dbd9a; --accent-soft: #263a30; --on-accent: #14201a;
+    --warn: #d6a55d; --warn-soft: #3a3123; --err: #e98a7f; --chip: #2a2d33;
+    --h-overview: #74b8bd; --h-overview-soft: #23343a;
+    --h-go: #94a9dc;       --h-go-soft: #272f42;
+    --h-pheno: #d4a467;    --h-pheno-soft: #3a3024;
+    --h-reg: #c39ac0;      --h-reg-soft: #36293a;
+    --h-path: #a8c48a;     --h-path-soft: #2b3324;
+    --h-cpx: #dc9a9f;      --h-cpx-soft: #3a2729;
+    --h-lit: #bdb4a3;      --h-lit-soft: #322f2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #1d1f23; --panel: #24272c; --line: #363a42; --text: #e2dfd8; --muted: #9c988f;
+      --accent: #7dbd9a; --accent-soft: #263a30; --on-accent: #14201a;
+      --warn: #d6a55d; --warn-soft: #3a3123; --err: #e98a7f; --chip: #2a2d33;
+      --h-overview: #74b8bd; --h-overview-soft: #23343a;
+      --h-go: #94a9dc;       --h-go-soft: #272f42;
+      --h-pheno: #d4a467;    --h-pheno-soft: #3a3024;
+      --h-reg: #c39ac0;      --h-reg-soft: #36293a;
+      --h-path: #a8c48a;     --h-path-soft: #2b3324;
+      --h-cpx: #dc9a9f;      --h-cpx-soft: #3a2729;
+      --h-lit: #bdb4a3;      --h-lit-soft: #322f2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .viewer { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .viewer-bar {
+    display: flex; gap: 12px; align-items: center; padding: 6px 12px;
+    border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; color: var(--muted);
+  }
+  .viewer-bar a { color: var(--accent); }
+  .doc { flex: 1; overflow-y: auto; }
+  .doc-inner { max-width: 960px; padding: 22px 32px 60px; }
+  .doc h2 { font-size: 24px; margin: 0; }
+  .doc h2 .sys { color: var(--muted); font-weight: 400; }
+  .doc .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .doc h3 {
+    --c: var(--muted); --cs: var(--panel);
+    font-size: 12px; text-transform: uppercase; letter-spacing: .8px; font-weight: 700;
+    color: var(--c); background: var(--cs); border-left: 3px solid var(--c);
+    margin: 26px 0 10px; padding: 6px 10px; border-radius: 0 6px 6px 0;
+  }
+  .doc h3:first-child { margin-top: 0; }
+  .doc h3.overview { --c: var(--h-overview); --cs: var(--h-overview-soft); }
+  .doc h3.go       { --c: var(--h-go);       --cs: var(--h-go-soft); }
+  .doc h3.pheno    { --c: var(--h-pheno);    --cs: var(--h-pheno-soft); }
+  .doc h3.reg      { --c: var(--h-reg);      --cs: var(--h-reg-soft); }
+  .doc h3.path     { --c: var(--h-path);     --cs: var(--h-path-soft); }
+  .doc h3.cpx      { --c: var(--h-cpx);      --cs: var(--h-cpx-soft); }
+  .doc h3.lit      { --c: var(--h-lit);      --cs: var(--h-lit-soft); }
+  .doc a { color: var(--h-go); }
+  .go-tools { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .go-tools button { font-size: 12px; padding: 2px 10px; }
+  .go-col details > summary { cursor: pointer; list-style: none; }
+  .go-col details > summary::-webkit-details-marker { display: none; }
+  .go-col details > summary::before { content: "▸"; display: inline-block; width: 12px; color: var(--muted); font-size: 10px; }
+  .go-col details[open] > summary::before { content: "▾"; }
+  .go-col .nref { font-size: 10px; color: var(--h-go); margin-left: 4px; white-space: nowrap; }
+  .refs { list-style: none; margin: 4px 0 6px 12px; padding: 0; }
+  .refs li { border: 0; border-left: 2px solid var(--h-go-soft); padding: 3px 0 3px 8px; font-size: 12px; color: var(--text); }
+  .refs .rmeta { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .refs .rmeta a { margin-left: 8px; }
+  .doc p { margin: 6px 0; line-height: 1.6; }
+  .ov { display: grid; grid-template-columns: 150px 1fr; gap: 6px 16px; margin: 0; }
+  .ov dt { color: var(--muted); font-size: 13px; }
+  .ov dd { margin: 0; line-height: 1.55; }
+  .ov dd.big { font-size: 15px; }
+  .go-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 10px; }
+  @media (max-width: 1100px) { .go-grid { grid-template-columns: 1fr; } }
+  .go-col h4 { margin: 4px 0 6px; font-size: 13px; color: var(--h-go); }
+  .go-col ul { list-style: none; margin: 0; padding: 0; }
+  .go-col li { padding: 3px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .go-col li.auto { color: var(--muted); }
+  .go-col li .ev { font-size: 10px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
+  .go-col li .ty { font-size: 9px; text-transform: uppercase; letter-spacing: .4px; border: 1px solid var(--line);
+                   border-radius: 3px; padding: 0 3px; margin-left: 4px; color: var(--muted); }
+  .go-col .none { color: var(--muted); font-size: 12px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+  .tags span, .tags a { font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; background: var(--panel); }
+  .tags a { text-decoration: none; }
+  .tags a:hover { border-color: var(--muted); }
+  .doc .err-box { margin: 40px auto; max-width: 520px; text-align: center; color: var(--muted); }
+  .doc .err-box button { margin-top: 10px; }
+
+  aside {
+    width: 400px; flex: none; display: flex; flex-direction: column;
+    border-left: 1px solid var(--line); background: var(--panel); min-height: 0;
+  }
+  section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  .progress-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+
+  .gene-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: .3px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); color: var(--muted); }
+  .badge.done { background: var(--accent-soft); color: var(--accent); }
+  .badge.dirty { background: var(--warn-soft); color: var(--warn); }
+  .nav { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+  .nav .pos { flex: 1; text-align: center; font-size: 12px; color: var(--muted); }
+  .nav2 { display: flex; gap: 6px; margin-top: 8px; }
+  .nav2 button { flex: 1; }
+
+  button {
+    border: 1px solid var(--line); background: var(--bg); border-radius: 6px;
+    padding: 5px 10px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .theme-btn { padding: 2px 10px; font-size: 12px; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; }
+  input[type=text], input[type=search], select, textarea {
+    border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 8px; width: 100%;
+  }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  .picker { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-bottom: 6px; }
+  .sel-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .sel-list {
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+    max-height: 32vh; overflow-y: auto; margin-bottom: 8px;
+  }
+  .sel-empty { padding: 7px 10px; color: var(--muted); font-size: 12px; }
+  .sel-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .sel-row:last-child { border-bottom: 0; }
+  .sel-row .lbl { flex: 1; min-width: 0; }
+  .sel-row .lbl .par { color: var(--muted); }
+  .sel-row .flag { padding: 1px 8px; font-size: 12px; color: var(--muted); background: transparent; white-space: nowrap; }
+  .sel-row .rm { border: 0; background: none; color: var(--muted); padding: 0 4px; font-size: 15px; line-height: 1; }
+  .sel-row.flagged { background: var(--warn-soft); }
+  .sel-row.flagged .flag { color: var(--warn); border-color: var(--warn); font-weight: 600; }
+  .flag-count { color: var(--warn); font-weight: 400; font-size: 12px; }
+  .tree { flex: 1; overflow-y: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .row { display: flex; align-items: center; gap: 6px; padding: 3px 8px; }
+  .row.head { font-weight: 600; padding-top: 7px; color: var(--h-go); }
+  .row.head.d0 { text-transform: uppercase; font-size: 11px; letter-spacing: .6px; color: var(--h-overview);
+                 background: var(--h-overview-soft);
+                 border-top: 1px solid var(--line); padding-top: 9px; }
+  .row.head.d0:first-child { border-top: 0; }
+  .row.head .tag { font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted);
+                   border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  label.row { cursor: pointer; }
+  label.row:hover { background: var(--panel); }
+  label.row.on { background: var(--accent-soft); }
+  label.row .tag { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  label.row .del { margin-left: auto; border: 0; background: none; color: var(--muted); padding: 0 4px;
+                   font-size: 12px; opacity: 0; }
+  label.row:hover .del, label.row .del:focus-visible { opacity: 1; }
+  label.row .del:hover { color: var(--err); }
+  label.row.head.on { background: var(--accent-soft); }
+  .empty { padding: 12px; color: var(--muted); }
+
+  textarea { resize: vertical; min-height: 38px; }
+  .actions { display: flex; gap: 6px; margin-top: 8px; }
+  #btn-unclear { width: 100%; margin-top: 8px; text-align: left; }
+  #btn-unclear.on { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); font-weight: 600; }
+  .actions .primary { flex: 1; }
+  .msg { margin-top: 8px; font-size: 12px; min-height: 16px; }
+  [hidden] { display: none !important; }
+
+  .msg.ok { color: var(--accent); }
+  .msg.err { color: var(--err); }
+  .keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 3px; font-size: 10px; }
+
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+           width: 420px; max-width: 92vw; padding: 18px; }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog h2 { margin: 0 0 12px; font-size: 17px; }
+  dialog label { display: block; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+  dialog label > * { margin-top: 4px; }
+  .preview { font-family: ui-monospace, Menlo, monospace; font-size: 11px; word-break: break-all; }
+  .loading { margin: auto; color: var(--muted); }
+</style>
+</head>
+<body>
+  <main class="viewer">
+    <div class="viewer-bar">
+      <span id="frame-label">SGD summary</span>
+      <a id="open-tab" href="#" target="_blank" rel="noopener">Open full SGD page ↗</a>
+      <span style="flex:1"></span>
+      <button id="theme-btn" class="theme-btn" title="Switch light / dark"></button>
+    </div>
+    <div class="doc" id="doc"></div>
+  </main>
+
+  <aside>
+    <section>
+      <div class="progress-row">
+        <strong id="progress-text">Loading…</strong>
+      </div>
+      <div class="bar"><div id="bar-fill"></div></div>
+    </section>
+
+    <section>
+      <div class="gene-line">
+        <h1 id="gene-name">—</h1>
+        <span id="gene-status" class="badge"></span>
+      </div>
+      <div id="gene-sgd" class="muted">&nbsp;</div>
+      <div class="nav">
+        <button id="prev" title="Previous gene (←)">← Prev</button>
+        <span class="pos" id="pos"></span>
+        <button id="next" title="Next gene (→)">Next →</button>
+      </div>
+      <div class="nav2">
+        <button type="button" id="next-todo" title="Next gene without an annotation">Next to do</button>
+        <button type="button" id="next-flagged" title="Next gene with a flagged (suspicious) pathway">⚑ Next flagged</button>
+      </div>
+      <div class="nav2">
+        <button type="button" id="shuffle" title="Shuffle the genes after this one (finished genes are mixed in too)">⤮ Shuffle upcoming</button>
+        <button type="button" id="sort-az" title="Go back to alphabetical order" hidden>A–Z order</button>
+      </div>
+    </section>
+
+    <section class="picker">
+      <div class="sel-head" id="sel-head">Selected pathways</div>
+      <div class="sel-list" id="sel-list"></div>
+      <input type="search" id="search" placeholder="Search pathways…  ( / )">
+      <div class="tree" id="tree"></div>
+      <div><button class="link" id="new-pw-btn">+ New pathway</button></div>
+    </section>
+
+
+    <section>
+      <textarea id="notes" rows="2" maxlength="2000" placeholder="Notes (optional)"></textarea>
+      <button type="button" id="btn-unclear" aria-pressed="false"
+        title="Mark that this gene's mitochondrial function is unclear. Kept together with any ticked pathways.">☐ Mito function unclear</button>
+      <div class="actions">
+        <button id="btn-unsure" title="Save as Unsure">Unsure</button>
+        <button id="btn-save" class="primary" title="Save ticked pathways (⌘/Ctrl + Enter)">Save →</button>
+      </div>
+      <div class="msg" id="msg"></div>
+      <div class="keys"><kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> save · <kbd>←</kbd><kbd>→</kbd> prev/next · <kbd>/</kbd> search</div>
+    </section>
+  </aside>
+
+  <dialog id="pw-dialog">
+    <form id="pw-form" autocomplete="off">
+      <h2>New pathway</h2>
+      <label>Inside
+        <select id="pw-parent"></select>
+      </label>
+      <label>Name
+        <input type="text" id="pw-name" maxlength="80" placeholder="e.g. Cardiolipin_remodeling">
+      </label>
+      <div class="muted">Will be saved as:</div>
+      <div class="preview" id="pw-preview">—</div>
+      <div class="msg err" id="pw-err"></div>
+      <div class="actions">
+        <button type="button" id="pw-cancel">Cancel</button>
+        <button type="submit" class="primary" id="pw-create">Create &amp; tick</button>
+      </div>
+    </form>
+  </dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SGD = "https://www.yeastgenome.org/locus/";
+const STATUS_LABEL = { unsure: "Unsure", not_mitochondrial: "Not mitochondrial" };
+
+const S = {
+  genes: [], pathways: [], byPath: new Map(), ann: {},
+  idx: 0, selected: new Set(), dirty: false, busy: false,
+  flagged: new Set(),  // ticked pathways marked suspicious
+  unclear: false,      // "mito function unclear" flag for this gene
+};
+const curGene = () => S.genes[S.idx];
+const pretty = (s) => s.replace(/_/g, " ");
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  };
+  let res, data;
+  try { res = await fetch(path, opts); }
+  catch { throw new Error("cannot reach the app. Is `python3 app.py` still running?"); }
+  try { data = await res.json(); }
+  catch { throw new Error(`server error (${res.status})`); }
+  if (!res.ok) throw new Error(data.error || `server error (${res.status})`);
+  return data;
+}
+
+function flash(text, kind) {
+  const m = $("msg");
+  m.textContent = text;
+  m.className = "msg " + (kind || "");
+}
+
+/* ---------- pathways ---------- */
+function setPathways(list) {
+  S.pathways = list;
+  S.byPath = new Map(list.map((p) => [p.path, p]));
+  for (const p of list) {
+    const parts = p.path.split(".");
+    p.ancestors = [];
+    for (let i = 1; i < parts.length; i++) {
+      const a = parts.slice(0, i).join(".");
+      if (S.byPath.has(a)) p.ancestors.push(a);
+    }
+    p.hay = p.path.toLowerCase().replace(/[._]/g, " ");
+  }
+  buildTree();
+  fillParentSelect();
+}
+
+function chipLabel(p) {
+  const parent = p.ancestors.length ? S.byPath.get(p.ancestors[p.ancestors.length - 1]) : null;
+  return parent ? `${pretty(parent.short)} › ${pretty(p.short)}` : pretty(p.short);
+}
+
+function buildTree() {
+  const tree = $("tree");
+  tree.replaceChildren();
+  for (const p of S.pathways) {
+    // Every pathway is tickable; groups keep their heading style.
+    const el = document.createElement("label");
+    el.className = "row" + (p.kind === "parent" ? ` head d${p.depth}` : "");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.addEventListener("change", () => toggle(p.path, cb.checked));
+    const txt = document.createElement("span");
+    txt.className = "txt";
+    txt.textContent = pretty(p.short);
+    el.append(cb, txt);
+    if (p.custom) {
+      const tag = document.createElement("span");
+      tag.className = "tag"; tag.textContent = "yours";
+      tag.title = "A pathway you created";
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "del"; del.textContent = "Delete";
+      del.title = "Delete this pathway you created";
+      del.addEventListener("click", (e) => {
+        e.preventDefault(); e.stopPropagation();  // don't toggle the checkbox
+        deletePathway(p.path);
+      });
+      el.append(tag, del);
+    }
+    p.cb = cb;
+    el.style.paddingLeft = 8 + p.depth * 16 + "px";
+    p.el = el;
+    tree.append(el);
+  }
+  const empty = document.createElement("div");
+  empty.className = "empty"; empty.id = "tree-empty"; empty.hidden = true;
+  empty.textContent = "No pathway matches. Use “+ New pathway” if it is missing.";
+  tree.append(empty);
+  applySearch();
+}
+
+function applySearch() {
+  const terms = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const show = new Set();
+  for (const p of S.pathways) {
+    if (p.selectable && terms.every((t) => p.hay.includes(t))) {
+      show.add(p.path);
+      p.ancestors.forEach((a) => show.add(a));
+    }
+  }
+  for (const p of S.pathways) p.el.hidden = !show.has(p.path);
+  $("tree-empty").hidden = show.size > 0;
+  return S.pathways.filter((p) => p.selectable && show.has(p.path));
+}
+
+function toggle(path, on) {
+  if (on) S.selected.add(path); else { S.selected.delete(path); S.flagged.delete(path); }
+  S.dirty = true;
+  render();
+}
+
+function orderedSelected() {
+  return S.pathways.filter((p) => S.selected.has(p.path)).map((p) => p.path);
+}
+
+/* ---------- rendering ---------- */
+function render() {
+  const g = curGene();
+  const rec = S.ann[g];
+  const done = S.genes.filter((x) => S.ann[x]).length;
+  const nFlag = S.genes.filter(isFlagged).length;
+  $("progress-text").textContent = `${done} / ${S.genes.length} annotated`;
+  if (nFlag) $("progress-text").append(el("span", "flag-count", ` · ⚑ ${nFlag} flagged`));
+  $("bar-fill").style.width = (100 * done / S.genes.length) + "%";
+  $("gene-name").textContent = g;
+  $("pos").textContent = `${S.idx + 1} of ${S.genes.length}`;
+  $("prev").disabled = S.idx === 0;
+  $("next").disabled = S.idx === S.genes.length - 1;
+
+  const badge = $("gene-status");
+  if (S.dirty) {
+    badge.textContent = "unsaved changes"; badge.className = "badge dirty";
+  } else if (!rec) {
+    badge.textContent = "not annotated"; badge.className = "badge";
+  } else if (rec.status === "annotated" && rec.pathways.length) {
+    badge.textContent = `saved · ${rec.pathways.length} pathway${rec.pathways.length > 1 ? "s" : ""}`;
+    badge.className = "badge done";
+  } else if (rec.status === "annotated") {
+    badge.textContent = "saved";
+    badge.className = "badge done";
+  } else {
+    badge.textContent = `saved · ${STATUS_LABEL[rec.status] || rec.status}`;
+    badge.className = "badge done";
+  }
+  if (!S.dirty && rec && rec.flagged && rec.flagged.length) badge.textContent += ` · ⚑ ${rec.flagged.length}`;
+  if (!S.dirty && rec && rec.mito_unclear) badge.textContent += " · mito function unclear";
+  $("btn-unclear").classList.toggle("on", S.unclear);
+  $("btn-unclear").setAttribute("aria-pressed", String(S.unclear));
+  $("btn-unclear").textContent = (S.unclear ? "☑" : "☐") + " Mito function unclear";
+  for (const p of S.pathways) {
+    if (!p.cb) continue;
+    const on = S.selected.has(p.path);
+    p.cb.checked = on;
+    p.el.classList.toggle("on", on);
+  }
+
+  renderSelected();
+}
+
+function renderSelected() {
+  const list = $("sel-list");
+  list.replaceChildren();
+  const paths = [...orderedSelected(), ...[...S.selected].filter((p) => !S.byPath.has(p))];
+  const nFlag = paths.filter((p) => S.flagged.has(p)).length;
+  $("sel-head").textContent = `Selected pathways (${paths.length})` + (nFlag ? ` · ⚑ ${nFlag} flagged` : "");
+  if (!paths.length) list.append(el("div", "sel-empty", "None yet. Tick pathways below."));
+  for (const path of paths) {
+    const p = S.byPath.get(path);
+    const flagged = S.flagged.has(path);
+    const row = el("div", "sel-row" + (flagged ? " flagged" : ""));
+    row.title = path;
+    const f = el("button", "flag", flagged ? "⚑ Flagged" : "⚑ Flag");
+    f.type = "button";
+    f.title = flagged ? "Marked suspicious. Click to unflag." : "Mark as suspicious (check later)";
+    f.addEventListener("click", () => {
+      if (S.flagged.has(path)) S.flagged.delete(path); else S.flagged.add(path);
+      S.dirty = true; render();
+    });
+    const lbl = el("span", "lbl");
+    if (!p) {
+      lbl.textContent = "⚠ " + path;  // pathway no longer exists (shouldn't happen)
+    } else {
+      const parent = p.ancestors.length ? S.byPath.get(p.ancestors[p.ancestors.length - 1]) : null;
+      if (parent) lbl.append(el("span", "par", pretty(parent.short) + " › "));
+      lbl.append(pretty(p.short));
+    }
+    const x = el("button", "rm", "×");
+    x.type = "button"; x.title = "Remove";
+    x.addEventListener("click", () => toggle(path, false));
+    row.append(f, lbl, x);
+    list.append(row);
+  }
+}
+
+function show(i, force) {
+  if (i < 0 || i >= S.genes.length) return;
+  if (!force && S.dirty && !confirm(`You have unsaved changes for ${curGene()}. Discard them?`)) return;
+  S.idx = i;
+  const g = curGene();
+  const rec = S.ann[g];
+  S.selected = new Set(rec && rec.status === "annotated" ? rec.pathways : []);
+  $("notes").value = rec ? rec.notes : "";
+  S.flagged = new Set(rec && rec.flagged ? rec.flagged : []);
+  S.unclear = !!(rec && rec.mito_unclear);
+  S.dirty = false;
+  history.replaceState(null, "", "#" + encodeURIComponent(g));
+  render();
+  loadSgd(g);
+}
+
+/* ---------- SGD summary ---------- */
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+
+function link(text, href) {
+  const a = el("a", null, text);
+  a.href = href; a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+
+function refList(refs) {
+  const ul = el("ul", "refs");
+  if (!refs.length) ul.append(el("li", null, "No reference listed."));
+  for (const r of refs) {
+    const li = el("li");
+    li.append(el("div", null, r.citation));
+    const meta = el("div", "rmeta");
+    const bits = [];
+    if (r.evidence.length) bits.push(r.evidence.join(", "));
+    if (r.with.length) bits.push("with " + r.with.join(", "));
+    if (r.type !== "manual") bits.push(r.type);
+    meta.append(bits.join(" · "));
+    if (r.pmid) meta.append(link("PubMed ↗", "https://pubmed.ncbi.nlm.nih.gov/" + r.pmid + "/"));
+    if (r.sgd_ref) meta.append(link("SGD ↗", "https://www.yeastgenome.org/reference/" + r.sgd_ref));
+    li.append(meta);
+    ul.append(li);
+  }
+  return ul;
+}
+
+function tagList(items) {
+  const box = el("div", "tags");
+  for (const t of items) box.append(el("span", null, t));
+  return box;
+}
+
+function renderSummary(g, s) {
+  const doc = $("doc");
+  const inner = el("div", "doc-inner");
+  const section = (title, cls, ...nodes) => {
+    nodes = nodes.filter(Boolean);
+    if (!nodes.length) return;
+    inner.append(el("h3", cls, title), ...nodes);
+  };
+  const para = (t) => (t ? el("p", null, t) : null);
+
+  // Overview (mirrors SGD's locus overview table)
+  const ov = el("dl", "ov");
+  const row = (label, value, cls) => {
+    if (!value) return;
+    ov.append(el("dt", null, label), el("dd", cls, value));
+  };
+  row("Standard name", s.standard);
+  row("Systematic name", s.systematic);
+  row("SGD ID", "SGD:" + s.sgdid);
+  if (s.standard && s.standard !== g) row("In your CSV as", g);
+  row("Aliases", s.aliases.join(", "));
+  row("Feature type", [s.locus_type, s.qualifier].filter(Boolean).join(", "));
+  row("Protein name", s.protein_name);
+  row("EC number", s.ec.join(", "));
+  row("Description", s.description, "big");
+  row("Name description", s.name_description);
+  section("Overview", "overview", ov);
+
+  // Gene Ontology (SGD's column order)
+  const grid = el("div", "go-grid");
+  const cols = [["function", "Molecular function"], ["process", "Biological process"], ["component", "Cellular component"]];
+  for (const [key, label] of cols) {
+    const col = el("div", "go-col");
+    col.append(el("h4", null, label));
+    const terms = s.go[key] || [];
+    if (!terms.length) col.append(el("div", "none", s.go_loaded ? "No annotations" : "Could not load"));
+    const ul = el("ul");
+    for (const t of terms) {
+      const li = el("li", t.type === "manual" ? "" : "auto");
+      const det = el("details");
+      const sum = el("summary");
+      sum.title = `${t.go_id} · ${t.qualifier} · ${t.type} — click for references`;
+      sum.append(t.qualifier && t.qualifier.startsWith("NOT") ? "NOT " + t.term : t.term);
+      if (t.evidence.length) sum.append(el("span", "ev", t.evidence.join(", ")));
+      if (t.type !== "manual") sum.append(el("span", "ty", t.type === "computational" ? "comp" : "htp"));
+      const n = (t.refs || []).length;
+      if (n) sum.append(el("span", "nref", `${n} ref${n > 1 ? "s" : ""}`));
+      det.append(sum, refList(t.refs || []));
+      li.append(det);
+      ul.append(li);
+    }
+    col.append(ul);
+    grid.append(col);
+  }
+  const tools = el("div", "go-tools");
+  const expand = el("button", null, "Show all references");
+  expand.addEventListener("click", () => {
+    const all = grid.querySelectorAll("details");
+    const open = ![...all].every((d) => d.open);
+    all.forEach((d) => { d.open = open; });
+    expand.textContent = open ? "Hide all references" : "Show all references";
+  });
+  tools.append(expand);
+  section("Gene Ontology", "go", para(s.go_summary), tools, grid);
+
+  section("Phenotype", "pheno", para(s.phenotype_summary),
+          s.phenotypes.length ? tagList(s.phenotypes) : null);
+
+  const regFacts = [];
+  if (s.n_regulators != null) regFacts.push(`${s.n_regulators} regulators`);
+  if (s.n_targets != null) regFacts.push(`${s.n_targets} targets`);
+  section("Regulation", "reg", para(s.regulation_summary),
+          regFacts.length ? el("div", "meta", regFacts.join(" · ")) : null);
+
+  // Pathways, complexes, literature
+  if (s.pathways.length) {
+    const box = el("div", "tags");
+    for (const p of s.pathways) {
+      if (p.biocyc_id) {
+        box.append(link(p.name + " ↗",
+          "https://pathway.yeastgenome.org/YEAST/new-image?type=PATHWAY&object=" + encodeURIComponent(p.biocyc_id)));
+      } else box.append(el("span", null, p.name));
+    }
+    section("Pathways (YeastPathways)", "path", box);
+  }
+  if (s.complexes.length) {
+    const box = el("div", "tags");
+    for (const c of s.complexes) {
+      if (c.id) box.append(link(`${c.name} (${c.id}) ↗`, "https://www.yeastgenome.org/complex/" + c.id));
+      else box.append(el("span", null, c.name));
+    }
+    section("Complexes", "cpx", box);
+  }
+  const L = s.literature || {};
+  if (L.total_count) {
+    const facts = [];
+    if (L.primary_count != null) facts.push(`${L.primary_count} primary`);
+    if (L.additional_count != null) facts.push(`${L.additional_count} additional`);
+    if (L.review_count != null) facts.push(`${L.review_count} reviews`);
+    facts.push(`${L.total_count} total`);
+    const p = el("p");
+    p.append(facts.join(" · "), " — ", link("browse all papers on SGD ↗", SGD + s.sgdid + "/literature"));
+    section("Literature", "lit", p);
+  }
+
+  doc.replaceChildren(inner);
+  doc.scrollTop = 0;
+}
+
+function renderSummaryError(g, msg) {
+  const box = el("div", "err-box");
+  box.append(el("p", null, `⚠ ${msg}`));
+  const retry = el("button", null, "Retry");
+  retry.addEventListener("click", () => loadSgd(g));
+  const p = el("p");
+  const a = el("a", null, `Search SGD for “${g}” ↗`);
+  a.href = SGD + encodeURIComponent(g); a.target = "_blank"; a.rel = "noopener";
+  p.append(a);
+  box.append(retry, p);
+  $("doc").replaceChildren(box);
+}
+
+async function loadSgd(g) {
+  // Clear first so you never read the previous gene's info by mistake.
+  $("doc").replaceChildren(el("div", "err-box", `Loading SGD information for ${g}…`));
+  $("frame-label").textContent = `Loading ${g}…`;
+  $("gene-sgd").textContent = "Looking up on SGD…";
+  $("open-tab").href = SGD + encodeURIComponent(g);
+  let s;
+  try {
+    s = await api("/api/summary?gene=" + encodeURIComponent(g));
+  } catch (e) {
+    s = { found: false, error: e.message };
+  }
+  if (curGene() !== g) return;
+  if (s.found) {
+    $("open-tab").href = SGD + s.sgdid;
+    $("frame-label").textContent = `SGD summary for ${g}`;
+    $("gene-sgd").textContent = `SGD: ${s.standard} · ${s.systematic} · ${s.sgdid}`;
+    renderSummary(g, s);
+  } else {
+    $("frame-label").textContent = `No SGD summary for ${g}`;
+    $("gene-sgd").textContent = "⚠ " + s.error;
+    renderSummaryError(g, s.error);
+  }
+  // Warm the cache for the next gene so it opens instantly.
+  prefetchNext();
+}
+function prefetchNext() {
+  const nxt = S.genes[S.idx + 1];
+  if (nxt) fetch("/api/summary?gene=" + encodeURIComponent(nxt)).catch(() => {});
+}
+
+function isFlagged(g) {
+  const r = S.ann[g];
+  return !!(r && r.flagged && r.flagged.length);
+}
+
+function firstTodo(from) {
+  for (let k = 0; k < S.genes.length; k++) {
+    const i = (from + k) % S.genes.length;
+    if (!S.ann[S.genes[i]]) return i;
+  }
+  return -1;
+}
+
+/* ---------- saving ---------- */
+function setBusy(b) {
+  S.busy = b;
+  for (const id of ["btn-save", "btn-unsure", "btn-unclear", "prev", "next", "next-todo", "next-flagged", "shuffle", "sort-az"]) $(id).disabled = b;
+  if (!b) render();
+}
+
+
+async function save(status) {
+  if (S.busy) return;
+  const g = curGene();
+  let pathways = [];
+  if (status === "annotated") {
+    pathways = orderedSelected();
+    if (!pathways.length && !S.unclear)
+      return flash("Tick at least one pathway or “Mito function unclear” first, or choose Unsure.", "err");
+  } else if (S.selected.size &&
+             !confirm(`Mark ${g} as “${STATUS_LABEL[status]}”? The ${S.selected.size} ticked pathway(s) will be cleared.`)) {
+    return;
+  }
+  setBusy(true);
+  try {
+    const r = await api("/api/annotate", { gene: g, status, pathways, notes: $("notes").value,
+      flagged: pathways.filter((p) => S.flagged.has(p)), mito_unclear: S.unclear });
+    S.ann[g] = r.annotation;
+    S.dirty = false;
+    let what = status === "annotated" ? `${pathways.length} pathway(s)` : STATUS_LABEL[status];
+    if (S.unclear) what += ", mito function unclear";
+    flash(`✓ Saved ${g}: ${what}.`, "ok");
+    S.busy = false;
+    if (S.idx < S.genes.length - 1) show(S.idx + 1, true);
+    else flash(`✓ Saved ${g}. That was the last gene in the list.`, "ok");
+  } catch (e) {
+    flash(`Not saved: ${e.message}`, "err");
+  } finally {
+    setBusy(false);
+  }
+}
+
+
+/* ---------- delete a pathway you created ---------- */
+async function deletePathway(path) {
+  if (S.busy) return;
+  if (S.selected.has(path)) {
+    return flash("Untick this pathway on the current gene before deleting it.", "err");
+  }
+  const p = S.byPath.get(path);
+  if (!confirm(`Delete the pathway “${pretty(p ? p.short : path)}”?\n\n${path}\n\nThis can’t be undone.`)) return;
+  setBusy(true);
+  try {
+    const r = await api("/api/pathway/delete", { path });
+    setPathways(r.pathways);
+    flash(`Deleted ${r.path}.`, "ok");
+  } catch (e) {
+    flash(`Not deleted: ${e.message}`, "err");
+  } finally {
+    setBusy(false);
+  }
+}
+
+/* ---------- new pathway ---------- */
+function fillParentSelect() {
+  const sel = $("pw-parent");
+  const keep = sel.value;
+  sel.replaceChildren(new Option("(top level)", ""));
+  // Original groups, plus every pathway you created (yours can be nested any depth).
+  for (const p of S.pathways) {
+    if (p.kind === "leaf" && !p.custom) continue;  // original MitoPathways leaves stay as they are
+    const label = "\u00a0\u00a0\u00a0".repeat(p.depth) + pretty(p.short) + (p.custom ? "  (yours)" : "");
+    sel.append(new Option(label, p.path));
+  }
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+
+function pwPreview() {
+  const name = $("pw-name").value.trim().replace(/\s+/g, "_");
+  const parent = $("pw-parent").value;
+  $("pw-preview").textContent = name ? (parent ? parent + "." : "") + name : "—";
+}
+
+function openPwDialog() {
+  // Default the parent to the group of the first ticked pathway, if any.
+  const first = orderedSelected()[0];
+  if (first) {
+    const p = S.byPath.get(first);
+    if (p.ancestors.length) $("pw-parent").value = p.ancestors[p.ancestors.length - 1];
+  }
+  $("pw-name").value = $("search").value.trim();
+  $("pw-err").textContent = "";
+  pwPreview();
+  $("pw-dialog").showModal();
+  $("pw-name").focus();
+}
+
+async function createPathway(e) {
+  e.preventDefault();
+  const btn = $("pw-create");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  $("pw-err").textContent = "";
+  try {
+    const body = { parent: $("pw-parent").value, name: $("pw-name").value };
+    const r = await api("/api/pathway", body);
+    setPathways(r.pathways);
+    S.selected.add(r.path);
+    S.dirty = true;
+    $("search").value = "";
+    applySearch();
+    render();
+    $("pw-dialog").close();
+    S.byPath.get(r.path).el.scrollIntoView({ block: "center" });
+    flash(`Created ${r.path} and ticked it. Press Save to store it for ${curGene()}.`, "ok");
+  } catch (err) {
+    $("pw-err").textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- theme ---------- */
+function currentTheme() {
+  const set = document.documentElement.dataset.theme;
+  if (set === "light" || set === "dark") return set;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function paintThemeBtn() {
+  $("theme-btn").textContent = currentTheme() === "dark" ? "☀ Light mode" : "☾ Dark mode";
+}
+function toggleTheme() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch (e) {}
+  paintThemeBtn();
+}
+
+/* ---------- wiring ---------- */
+function wire() {
+  paintThemeBtn();
+  $("theme-btn").addEventListener("click", toggleTheme);
+  $("prev").addEventListener("click", () => show(S.idx - 1));
+  $("next").addEventListener("click", () => show(S.idx + 1));
+  $("next-todo").addEventListener("click", () => {
+    const i = firstTodo(S.idx + 1);
+    if (i < 0) flash("Every gene has an annotation. 🎉", "ok"); else show(i);
+  });
+  $("next-flagged").addEventListener("click", () => {
+    for (let k = 1; k <= S.genes.length; k++) {
+      const i = (S.idx + k) % S.genes.length;
+      if (isFlagged(S.genes[i])) return show(i);
+    }
+    flash("No flagged genes.", "ok");
+  });
+  $("shuffle").addEventListener("click", shuffleUpcoming);
+  $("sort-az").addEventListener("click", sortAZ);
+  $("search").addEventListener("input", applySearch);
+  $("search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const hits = applySearch();
+      if (hits.length === 1) {
+        toggle(hits[0].path, !S.selected.has(hits[0].path));
+        $("search").value = ""; applySearch();
+      }
+    }
+  });
+  $("notes").addEventListener("input", () => { S.dirty = true; render(); });
+  $("btn-save").addEventListener("click", () => save("annotated"));
+  $("btn-unsure").addEventListener("click", () => save("unsure"));
+  $("btn-unclear").addEventListener("click", () => { S.unclear = !S.unclear; S.dirty = true; render(); });
+
+  $("new-pw-btn").addEventListener("click", openPwDialog);
+  $("pw-name").addEventListener("input", pwPreview);
+  $("pw-parent").addEventListener("change", pwPreview);
+  $("pw-form").addEventListener("submit", createPathway);
+  $("pw-cancel").addEventListener("click", () => $("pw-dialog").close());
+
+  document.addEventListener("keydown", (e) => {
+    if ($("pw-dialog").open) return;
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save("annotated"); return; }
+    const a = document.activeElement;
+    const typing = a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" ||
+                         (a.tagName === "INPUT" && a.type !== "checkbox"));
+    if (typing) { if (e.key === "Escape") a.blur(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); show(S.idx - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); show(S.idx + 1); }
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (S.dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+}
+
+/* ---------- gene order (shuffle) ---------- */
+// Only the viewing order changes; it is remembered in this browser. Annotations are untouched.
+function saveOrder() {
+  try {
+    if (S.shuffled) localStorage.setItem("geneOrder", JSON.stringify(S.genes));
+    else localStorage.removeItem("geneOrder");
+  } catch (e) {}
+  $("sort-az").hidden = !S.shuffled;
+}
+function shuffleUpcoming() {
+  const rest = S.genes.slice(S.idx + 1);
+  if (rest.length < 2) return flash("Nothing left to shuffle.", "ok");
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  S.genes = S.genes.slice(0, S.idx + 1).concat(rest);
+  S.shuffled = true;
+  saveOrder();
+  render();
+  prefetchNext();
+  flash(`Shuffled the next ${rest.length} genes.`, "ok");
+}
+function sortAZ() {
+  const g = curGene();
+  S.genes = S.alpha.slice();
+  S.idx = S.genes.indexOf(g);
+  S.shuffled = false;
+  saveOrder();
+  render();
+  prefetchNext();
+  flash("Back to alphabetical order.", "ok");
+}
+function restoreOrder(genes) {
+  try {
+    const o = JSON.parse(localStorage.getItem("geneOrder") || "null");
+    if (Array.isArray(o) && o.length === genes.length && new Set(o).size === o.length && o.every((g) => genes.includes(g))) {
+      S.shuffled = true;
+      return o;
+    }
+  } catch (e) {}
+  return genes.slice();
+}
+
+async function init() {
+  wire();
+  try {
+    const st = await api("/api/state");
+    S.alpha = st.genes;
+    S.genes = restoreOrder(st.genes);
+    saveOrder();
+    S.ann = st.annotations;
+    setPathways(st.pathways);
+    let i = S.genes.indexOf(decodeURIComponent(location.hash.slice(1)));
+    if (i < 0) i = firstTodo(0);
+    show(Math.max(i, 0), true);
+  } catch (e) {
+    flash(`Could not load: ${e.message}`, "err");
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+  }
+}
+init();
+</script>
+</body>
+</html>
